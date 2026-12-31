@@ -98,10 +98,11 @@ void ASkyIslandRuntimeActor::BeginPlay() {
 //=================================================================================
 // Function, Generate Sky Island (Blueprint Entrypoint)
 //---------------------------------------------------------------------------------
-void ASkyIslandRuntimeActor::GenerateSkyIsland(int32 NewSeed, bool bEnableWater, const FVector& SpawnLocation) {
-	Config.Seed = NewSeed;
-	Config.bHasWater = bEnableWater;
-	Config.SpawnLocation = SpawnLocation;
+void ASkyIslandRuntimeActor::GenerateSkyIsland(int32 Seed, bool bWater, FSkyIslandVec3 Location, float Scale) {
+	Config.Seed = Seed;
+	Config.bHasWater = bWater;
+	Config.SpawnLocation = Location.ToFVector();
+	Config.IslandScale = FMath::Max(0.01f, Scale);
 	GenerateAsync();
 	//=============================================================================
 } //
@@ -124,20 +125,20 @@ void ASkyIslandRuntimeActor::GenerateAsync() {
 
 		WeakThis->BuildIslandData(Cfg, Verts, TopTris, RockTris, Rooms, Rivers, Waterfall);
 
-		AsyncTask(ENamedThreads::GameThread, [WeakThis, Token, TargetLoc = Cfg.SpawnLocation,
+		AsyncTask(ENamedThreads::GameThread, [WeakThis, Token, TargetLoc = Cfg.SpawnLocation, Scale = Cfg.IslandScale,
 			Verts = MoveTemp(Verts),
 			TopTris = MoveTemp(TopTris),
 			RockTris = MoveTemp(RockTris),
 			Rivers = MoveTemp(Rivers),
 			Waterfall = MoveTemp(Waterfall)]() mutable {
-			if (!WeakThis.IsValid()) { return; }
-			WeakThis->ApplyGeneratedData(
-				Token, TargetLoc, MoveTemp(Verts), MoveTemp(TopTris), MoveTemp(RockTris),
-				MoveTemp(Rivers), MoveTemp(Waterfall));
-			//=====================================================================
-		});
+				if (!WeakThis.IsValid()) { return; }
+				WeakThis->ApplyGeneratedData(
+					Token, TargetLoc, Scale, MoveTemp(Verts), MoveTemp(TopTris), MoveTemp(RockTris),
+					MoveTemp(Rivers), MoveTemp(Waterfall));
+				//=====================================================================
+			});
 		//=========================================================================
-	});
+		});
 	//=============================================================================
 } //
 //=================================================================================
@@ -162,12 +163,12 @@ void ASkyIslandRuntimeActor::BuildIslandData(
 	auto Rim = [&](float A) {
 		const float N = FBM(FMath::Cos(A) * 1.6f + 50.f, FMath::Sin(A) * 1.6f + 50.f, Cfg.Seed);
 		return Cfg.RadiusCm * (1.f + Cfg.Coast * (2.f * N - 1.f));
-	};
+		};
 
 	auto TopZ = [&](float X, float Y, float T) {
 		const float N = FBM(X / Cfg.RadiusCm * 2.f + 90.f, Y / Cfg.RadiusCm * 2.f + 90.f, Cfg.Seed);
 		return Cfg.TopHeightCm * N * (1.f - Smooth(0.7f, 1.f, T));
-	};
+		};
 
 	auto Slope = [&](float A, float S) -> FVector {
 		const float Z = -Cfg.DepthCm * S;
@@ -181,7 +182,7 @@ void ASkyIslandRuntimeActor::BuildIslandData(
 		const float Rough = Cfg.Crags * (Big - 0.6f) + Cfg.Lumps * (Small - 0.5f);
 		const float R = RBase * (1.f + Rough * Smooth(0.f, 0.15f, S));
 		return FVector(R * FMath::Cos(A), R * FMath::Sin(A), Z);
-	};
+		};
 
 	auto Underside = [&](float A, float T) -> FVector {
 		const float R = T * Rim(A);
@@ -191,7 +192,7 @@ void ASkyIslandRuntimeActor::BuildIslandData(
 		const float Fl = FMath::FloorToFloat(D);
 		const float Stepped = Fl + Smooth(0.25f, 0.75f, D - Fl);
 		return FVector(X, Y, -Cfg.DepthCm * FMath::Lerp(D, Stepped, Cfg.Strata) / Cfg.Layers);
-	};
+		};
 
 	//-----------------------------------------------------------------------------
 	// Generate Vertices & Triangles
@@ -332,12 +333,23 @@ void ASkyIslandRuntimeActor::BuildIslandData(
 void ASkyIslandRuntimeActor::ApplyGeneratedData(
 	uint64 Token,
 	FVector TargetLocation,
+	float AppliedScale,
 	TArray<FVector>&& Verts,
 	TArray<int32>&& TopTris,
 	TArray<int32>&& RockTris,
 	TArray<FRiverTrackData>&& Rivers,
 	FRibbonMeshBuffer&& Waterfall) {
 	if (Token != GenerationToken) { return; }
+
+	// Apply scale via a matrix against the island mesh and waterfall vertices so
+	// root/spline transforms stay clean and wading-depth checks keep their ratio.
+	const FMatrix ScaleMat = FScaleMatrix(AppliedScale);
+	for (FVector& V : Verts) {
+		V = ScaleMat.TransformPosition(V);
+	}
+	for (FVector& V : Waterfall.Vertices) {
+		V = ScaleMat.TransformPosition(V);
+	}
 
 	SetActorLocation(TargetLocation);
 
@@ -371,7 +383,7 @@ void ASkyIslandRuntimeActor::ApplyGeneratedData(
 		Spline->ClearSplinePoints(false);
 
 		for (const FVector& Pt : GeneratedRivers[i].Points) {
-			Spline->AddSplinePoint(Pt, ESplineCoordinateSpace::Local, false);
+			Spline->AddSplinePoint(Pt * AppliedScale, ESplineCoordinateSpace::Local, false);
 		}
 		Spline->UpdateSpline();
 		RiverSplines.Add(Spline);
@@ -396,7 +408,8 @@ void ASkyIslandRuntimeActor::ApplyGeneratedData(
 // Function, Sample Wading Depth At Location
 //---------------------------------------------------------------------------------
 float ASkyIslandRuntimeActor::SampleWadingDepthAtLocation(const FVector& WorldLocation) const {
-	const FVector LocalPt = GetActorTransform().InverseTransformPosition(WorldLocation);
+	const float InvScale = (Config.IslandScale > KINDA_SMALL_NUMBER) ? (1.f / Config.IslandScale) : 1.f;
+	const FVector LocalPt = GetActorTransform().InverseTransformPosition(WorldLocation) * InvScale;
 	for (int32 i = 0; i < GeneratedRivers.Num(); ++i) {
 		const FRiverTrackData& Track = GeneratedRivers[i];
 		for (int32 k = 0; k < Track.Points.Num(); ++k) {
@@ -412,5 +425,5 @@ float ASkyIslandRuntimeActor::SampleWadingDepthAtLocation(const FVector& WorldLo
 	//=============================================================================
 } //
 //=================================================================================
-// End of SkyIslandSystem.cpp
+// End of GenerateSkyIsland.cpp
 //=================================================================================

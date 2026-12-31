@@ -13,6 +13,26 @@
 //=================================================================================
 // Structs & Buffers
 //=================================================================================
+// Struct, Sky Island Vec3 (Blueprint-safe wrapper around X/Y/Z)
+//---------------------------------------------------------------------------------
+USTRUCT(BlueprintType)
+struct BLACKSMITHGAME_API FSkyIslandVec3 {
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SkyIsland")
+	float X = 0.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SkyIsland")
+	float Y = 0.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SkyIsland")
+	float Z = 0.f;
+
+	FVector ToFVector() const { return FVector(X, Y, Z); }
+	static FSkyIslandVec3 FromFVector(const FVector& V) { return { V.X, V.Y, V.Z }; }
+	//=============================================================================
+}; //
+//=================================================================================
 // Struct, Sky Island Config
 //---------------------------------------------------------------------------------
 // Runtime generation settings (sizes in cm; wading depth clamped to 20-30 cm)
@@ -22,6 +42,7 @@ struct BLACKSMITHGAME_API FSkyIslandConfig {
 
 	int32 Seed = 7;
 	FVector SpawnLocation = FVector::ZeroVector;
+	float IslandScale = 1.f;
 	float RadiusCm = 2000.f;
 	float DepthCm = 2600.f;
 	float TopHeightCm = 140.f;
@@ -125,7 +146,7 @@ public:
 	// Blueprint Functions
 	//-----------------------------------------------------------------------------
 	UFUNCTION(BlueprintCallable, Category = "SkyIsland")
-	void GenerateSkyIsland(int32 NewSeed, bool bEnableWater, const FVector& SpawnLocation);
+	void GenerateSkyIsland(int32 Seed, bool bWater, FSkyIslandVec3 Location, float Scale);
 
 	UFUNCTION(BlueprintCallable, Category = "SkyIsland")
 	void GenerateAsync();
@@ -162,6 +183,7 @@ private:
 	void ApplyGeneratedData(
 		uint64 Token,
 		FVector TargetLocation,
+		float AppliedScale,
 		TArray<FVector>&& Verts,
 		TArray<int32>&& TopTris,
 		TArray<int32>&& RockTris,
@@ -170,5 +192,5 @@ private:
 	//=============================================================================
 }; //
 //=================================================================================
-// End of SkyIslandSystem.h
+// End of GenerateSkyIsland.h
 //=================================================================================

@@ -7,13 +7,30 @@
 //===========================================================================================
 
 //===========================================================================================
-// Vertex Header
+// Vector 3 position
+//-------------------------------------------------------------------------------------------
+struct Vec3 {
+    float x = 0.0f;
+    float y = 0.0f;
+    float z = 0.0f;
+    //=======================================================================================
+}; //
 //===========================================================================================
+// Vector 4 position
+//-------------------------------------------------------------------------------------------
+struct Vec4 {
+    float x = 0.0f;
+    float y = 0.0f;
+    float z = 0.0f;
+    float w = 0.0f;
+    //=======================================================================================
+}; //
+
 struct Vertex {
     //=======================================================================================
     // Define Public Variables
     //=======================================================================================
-	// Homogeneous coordinates (x, y, z, w), This lets me ask Vert.x or Vert[0] interchangeably
+    // Homogeneous coordinates (x, y, z, w)
     union {
         float coordinates[4];
         struct {
@@ -23,14 +40,12 @@ struct Vertex {
             float w;
         };
     };
-    // Color in ARGB format
-    unsigned int color;
-    float u;
-    float v;
-    // Normal coordinates for lighting calculations
-    float nx;
-    float ny;
-    float nz;
+    unsigned int color = 0xFFFFFFFFu;
+    float u = 0.0f;
+    float v = 0.0f;
+    float nx = 0.0f;
+    float ny = 0.0f;
+    float nz = 0.0f;
     //=======================================================================================
 }; //
 //===========================================================================================
@@ -41,35 +56,23 @@ struct Matrix4x4 {
     // Define Variables
     //=======================================================================================
     union {
+        float V[16];
         struct {
-            float  V[16];
+            float xx, xy, xz, xw;
+            float yx, yy, yz, yw;
+            float zx, zy, zz, zw;
+            float wx, wy, wz, ww;
         };
         struct {
-            float  xx;
-            float  xy;
-            float  xz;
-            float  xw;
-            float  yx;
-            float  yy;
-            float  yz;
-            float  yw;
-            float  zx;
-            float  zy;
-            float  zz;
-            float  zw;
-            float  wx;
-            float  wy;
-            float  wz;
-            float  ww;
-        };
-        struct {
-            Vertex AxisX;
-            Vertex AxisY;
-            Vertex AxisZ;
-            Vertex AxisW;
+            Vec4 AxisX;
+            Vec4 AxisY;
+            Vec4 AxisZ;
+            Vec4 AxisW;
         };
         //===================================================================================
     }; //
+    //=======================================================================================
+}; //
 //===========================================================================================
 // End of Vertex Header
 //===========================================================================================
